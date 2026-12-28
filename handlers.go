@@ -201,6 +201,12 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 // Combined with SameSite=Strict cookies for defense-in-depth.
 func csrfMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A request with an API token is not carried by the browser's cookie
+		if _, ok := bearerToken(r); ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		// Only check state-changing methods
 		if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" || r.Method == "DELETE" {
 			// Skip CSRF check for localhost
@@ -255,9 +261,24 @@ func csrfMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Middleware: Authenticate Session
+// Middleware: Authenticate by API token if the request carries one, otherwise
+// by session cookie.
 func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if token, ok := bearerToken(r); ok {
+			userID, err := UserIDForToken(token)
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusUnauthorized, "Unauthorized: Invalid API token")
+				return
+			}
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "Internal Server Error")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), UserIDKey, userID)))
+			return
+		}
+
 		cookie, err := r.Cookie("session_token")
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "Unauthorized: No session cookie")
@@ -698,7 +719,13 @@ func UpdateBoardHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req UpdateBoardReq
+	// Starting from the current values, a field the caller leaves out stays
+	req := UpdateBoardReq{
+		Name:        currentBoard.Name,
+		Description: currentBoard.Description,
+		Theme:       currentBoard.Theme,
+		Icon:        currentBoard.Icon,
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -998,7 +1025,7 @@ func CreateListHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req ListReq
+	req := ListReq{Position: NextPosition("lists", "board_id", boardID)}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -1047,7 +1074,7 @@ func UpdateListHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req ListReq
+	req := ListReq{Name: list.Name, Position: list.Position}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -1136,7 +1163,7 @@ func CreateTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req TaskReq
+	req := TaskReq{Position: NextPosition("tasks", "list_id", listID)}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -1211,6 +1238,8 @@ func GetTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	t.BoardID = list.BoardID
+
 	// Fetch assignees, labels, and checklist items
 	t.Assignees, _ = GetTaskAssignees(taskID)
 	t.Labels, _ = GetTaskLabels(taskID)
@@ -1241,7 +1270,17 @@ func UpdateTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req TaskReq
+	// Starting from the current values, a field the caller leaves out stays.
+	// due_date is cleared by sending null.
+	const noPosition = -1 << 31
+	req := TaskReq{
+		Title:       t.Title,
+		Description: t.Description,
+		Link:        t.Link,
+		ListID:      t.ListID,
+		Position:    noPosition,
+		DueDate:     t.DueDate,
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -1281,6 +1320,13 @@ func UpdateTaskHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil || newList.BoardID != oldList.BoardID {
 			writeError(w, http.StatusBadRequest, "Cannot move task to a list on a different board")
 			return
+		}
+	}
+
+	if req.Position == noPosition {
+		req.Position = t.Position
+		if req.ListID != t.ListID {
+			req.Position = NextPosition("tasks", "list_id", req.ListID)
 		}
 	}
 
@@ -1652,7 +1698,7 @@ func CreateChecklistItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req ChecklistCreateReq
+	req := ChecklistCreateReq{Position: NextPosition("checklist_items", "task_id", taskID)}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -1695,8 +1741,9 @@ func UpdateChecklistItemHandler(w http.ResponseWriter, r *http.Request) {
 	// Since we only have item ID, let's find it in DB. For safety, we would query the parent task/list.
 	var taskID string
 	var currentTitle string
-	query := `SELECT task_id, title FROM checklist_items WHERE id = ?`
-	err := DB.QueryRow(query, itemID).Scan(&taskID, &currentTitle)
+	var currentDone bool
+	query := `SELECT task_id, title, is_completed FROM checklist_items WHERE id = ?`
+	err := DB.QueryRow(query, itemID).Scan(&taskID, &currentTitle, &currentDone)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Checklist item not found")
 		return
@@ -1719,7 +1766,7 @@ func UpdateChecklistItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req ChecklistUpdateReq
+	req := ChecklistUpdateReq{Title: currentTitle, IsCompleted: currentDone}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 		return
@@ -2262,6 +2309,9 @@ func AdminSetUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	if !isAdminUserID(u.ID) {
 		if err := DeleteUserSessions(u.ID); err != nil {
 			log.Printf("Warning: failed to clear sessions for %s: %v", u.Username, err)
+		}
+		if _, err := DeleteUserTokens(u.ID); err != nil {
+			log.Printf("Warning: failed to revoke API tokens for %s: %v", u.Username, err)
 		}
 	}
 

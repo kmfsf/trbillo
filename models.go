@@ -99,6 +99,7 @@ type List struct {
 type Task struct {
 	ID          string          `json:"id"`
 	ListID      string          `json:"list_id"`
+	BoardID     string          `json:"board_id,omitempty"` // set when a card is fetched on its own
 	Title       string          `json:"title"`
 	Description string          `json:"description"`
 	Link        string          `json:"link"`

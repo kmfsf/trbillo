@@ -142,6 +142,16 @@ func migrate() error {
 			code TEXT UNIQUE NOT NULL,
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		);`,
+		`CREATE TABLE IF NOT EXISTS api_tokens (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL,
+			name TEXT NOT NULL,
+			token_hash TEXT UNIQUE NOT NULL,
+			hint TEXT NOT NULL,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			last_used_at TIMESTAMP,
+			FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+		);`,
 	}
 
 	for _, schema := range schemas {
@@ -1122,6 +1132,17 @@ func UpdateList(id, name string, position int) error {
 	query := `UPDATE lists SET name = ?, position = ? WHERE id = ?`
 	_, err := DB.Exec(query, name, position, id)
 	return err
+}
+
+// NextPosition is the position after the last row of a list, board or card:
+// where something lands when the caller does not say. Positions can repeat, so
+// the count is a floor: the web page treats the position as an index.
+func NextPosition(table, parentColumn, parentID string) int {
+	var next int
+	if err := DB.QueryRow(`SELECT MAX(COALESCE(MAX(position), -1) + 1, COUNT(*)) FROM `+table+` WHERE `+parentColumn+` = ?`, parentID).Scan(&next); err != nil {
+		log.Printf("Warning: finding the next position in %s failed: %v", table, err)
+	}
+	return next
 }
 
 func DeleteList(id string) error {

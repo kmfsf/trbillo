@@ -10,7 +10,7 @@
 # rsync runs as the service user, which also leaves the files owned by it.
 set -e
 cd "$(dirname "$0")/.."
-HOST=ubuntu@ovh.billo.com
+HOST=${DEPLOY_HOST:-ubuntu@ovh.billo.com}
 DIR=/home/sites/trbillo
 AS_SVC="sudo -u billosrv rsync"
 

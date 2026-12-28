@@ -18,6 +18,8 @@ binary, SQLite for storage, no JavaScript build step, no external services.
 - Reserved `admin` account with an admin panel: read-only view of every
   board, user management (create/delete, set passwords, change teams),
   team/code management, board-member and ownership administration
+- API tokens, and a built-in MCP server (`trbillo mcp`) so an AI agent can
+  create boards, add and edit cards, and move them along
 - Themable UI (dark, light, autumn, spring)
 - Mountable under a URL subpath (e.g. `/trbillo`) via `BASE_PATH`, so it
   can sit alongside other apps, or a static site, on one domain: routes,
@@ -128,6 +130,62 @@ The admin account itself cannot be deleted, cannot own or join boards,
 and cannot edit board content — it is a management account, not a
 collaborator.
 
+## API tokens
+
+A program can use the REST API as a user, without that user's password, by
+sending a token:
+
+```bash
+curl -H "Authorization: Bearer trb_..." https://example.com/api/boards
+```
+
+Make and revoke your own from the key button at the bottom of the sidebar.
+A token can do whatever its user can do on boards, but it can't create or
+list tokens, and `admin` can't have one. Tokens don't expire. Only a hash is
+stored, so a token is shown once. Resetting an account's password revokes
+its tokens.
+
+On the server, the binary manages them too (with `DB_PATH` set, as for
+`-reset-password` above). The token is the only thing on stdout, so it can
+go straight into a file:
+
+```bash
+./trbillo -new-agent robot > token      # new account with no password, plus a token
+./trbillo -new-agent robot -team Acme   # the same, on a team
+./trbillo -new-token alice > token      # another token for an existing account
+./trbillo -revoke-tokens robot          # revoke all of an account's tokens
+```
+
+The routes are listed in `routes` in `main.go`. In a `PATCH`, a field you
+leave out keeps its value, so moving a card is just
+`PATCH /api/tasks/{id}` with `{"list_id": "..."}`; it lands at the bottom of
+that list. Send `"due_date": null` to clear a due date.
+
+## AI agents (MCP)
+
+`trbillo mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
+server over stdin and stdout. It runs next to the agent, not on the server,
+and talks to your Trbillo over HTTPS with an API token.
+
+| Env | Default | Purpose |
+|---|---|---|
+| `TRBILLO_URL` | required | Where Trbillo is, including any base path |
+| `TRBILLO_TOKEN_FILE` | `~/.trbillo/token` | File holding the API token |
+| `TRBILLO_TOKEN` | empty | The token itself, instead of a file |
+
+With Claude Code, for example:
+
+```bash
+claude mcp add trbillo --scope user \
+  --env TRBILLO_URL=https://example.com -- /path/to/trbillo mcp
+```
+
+The tools list, read, create and share boards; add and rename lists; add,
+edit, move, label, assign and comment on cards; and work their checklists.
+None of them deletes anything. Give each agent its own account
+(`-new-agent`), so the activity log says who did what, and share with it only
+the boards it should work on.
+
 ## Production deployment
 
 See [DEPLOY.md](DEPLOY.md) for the full guide: cross-compile, systemd
@@ -149,6 +207,8 @@ main.go           HTTP routing, env config, static-asset templating
 handlers.go       REST + WebSocket handlers, middleware, validation
 db.go             SQLite schema, migrations, query helpers
 models.go         Domain types
+tokens.go         API tokens: storage, handlers, command line
+mcp.go            The MCP server for AI agents (a client of the REST API)
 ws.go             WebSocket hub: per-board and per-user broadcasts
 static/           HTML / CSS / JS (no build step)
 deploy/           systemd unit, Caddy snippet, install.sh, README

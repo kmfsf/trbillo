@@ -2237,3 +2237,11 @@ dialog::backdrop {
 .admin-set-team-btn {
   white-space: nowrap;
 }
+
+/* API tokens dialog */
+.token-row { display: flex; gap: 8px; }
+.token-row input { flex: 1; min-width: 0; }
+#api-token-form > .form-hint { margin-bottom: 14px; }
+#api-token-list { margin: 4px 0 16px; }
+.token-item { padding: 6px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.token-item > div { min-width: 0; overflow-wrap: anywhere; }

@@ -50,6 +50,14 @@ document.addEventListener('DOMContentLoaded', () => {
     userAvatar: document.getElementById('user-avatar'),
     userName: document.getElementById('user-name'),
     logoutBtn: document.getElementById('logout-btn'),
+    apiTokensBtn: document.getElementById('api-tokens-btn'),
+    apiTokensModal: document.getElementById('api-tokens-modal'),
+    apiTokenForm: document.getElementById('api-token-form'),
+    apiTokenName: document.getElementById('api-token-name'),
+    apiTokenList: document.getElementById('api-token-list'),
+    apiTokenNew: document.getElementById('api-token-new'),
+    apiTokenValue: document.getElementById('api-token-value'),
+    apiTokenCopy: document.getElementById('api-token-copy'),
 
     boardHeader: document.getElementById('board-header'),
     boardTitle: document.getElementById('board-title'),
@@ -229,6 +237,9 @@ document.addEventListener('DOMContentLoaded', () => {
     login: (username_or_email, password) => api.request('/api/auth/login', 'POST', { username_or_email, password }),
     logout: () => api.request('/api/auth/logout', 'POST'),
     me: () => api.request('/api/auth/me'),
+    getTokens: () => api.request('/api/tokens'),
+    createToken: (name) => api.request('/api/tokens', 'POST', { name }),
+    revokeToken: (id) => api.request(`/api/tokens/${id}`, 'DELETE'),
 
     // Boards
     getBoards: () => api.request('/api/boards'),
@@ -316,6 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Modal click-outside fallback setup
     setupModalLightDismissFallback(el.cardDetailModal);
     setupModalLightDismissFallback(el.createBoardModal);
+    setupModalLightDismissFallback(el.apiTokensModal);
     setupModalLightDismissFallback(el.inviteMemberModal);
     setupModalLightDismissFallback(el.boardSettingsModal);
     setupModalLightDismissFallback(el.copyBoardModal);
@@ -833,6 +845,78 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   el.logoutBtn.addEventListener('click', doLogout);
+
+  // --- API TOKENS ---
+  async function renderTokens() {
+    const tokens = await api.getTokens();
+    el.apiTokenList.innerHTML = '';
+    tokens.forEach((t) => {
+      const li = document.createElement('li');
+      li.className = 'token-item';
+      const text = document.createElement('div');
+      const name = document.createElement('div');
+      name.textContent = t.name;
+      const detail = document.createElement('div');
+      detail.className = 'form-hint';
+      detail.textContent = `ends in ${t.hint} · ` + (t.last_used_at
+        ? `last used ${new Date(t.last_used_at).toLocaleString()}` : 'never used');
+      text.append(name, detail);
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.className = 'btn btn-secondary';
+      revoke.textContent = 'Revoke';
+      revoke.addEventListener('click', async () => {
+        if (!confirm(`Revoke "${t.name}"? Whatever uses it stops working.`)) return;
+        try {
+          await api.revokeToken(t.id);
+          await renderTokens();
+        } catch (err) {
+          alert(`Failed to revoke token: ${err.message}`);
+        }
+      });
+      li.append(text, revoke);
+      el.apiTokenList.appendChild(li);
+    });
+  }
+
+  el.apiTokensBtn.addEventListener('click', async () => {
+    try {
+      await renderTokens();
+      el.apiTokensModal.showModal();
+    } catch (err) {
+      alert(`Failed to load API tokens: ${err.message}`);
+    }
+  });
+
+  el.apiTokenForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const made = await api.createToken(el.apiTokenName.value.trim());
+      el.apiTokenName.value = '';
+      el.apiTokenValue.value = made.token;
+      el.apiTokenNew.classList.remove('hidden');
+      el.apiTokenValue.select();
+      await renderTokens();
+    } catch (err) {
+      alert(`Failed to create token: ${err.message}`);
+    }
+  });
+
+  el.apiTokenCopy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(el.apiTokenValue.value);
+      el.apiTokenCopy.textContent = 'Copied';
+    } catch (err) {
+      el.apiTokenValue.select();
+    }
+  });
+
+  // Don't leave a token in the page once the dialog is closed
+  el.apiTokensModal.addEventListener('close', () => {
+    el.apiTokenValue.value = '';
+    el.apiTokenNew.classList.add('hidden');
+    el.apiTokenCopy.textContent = 'Copy';
+  });
   el.adminLogoutBtn.addEventListener('click', doLogout);
 
   // Sidebar expand / collapse

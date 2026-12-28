@@ -121,8 +121,11 @@ func setPasswordFor(u *User) error {
 	if err := DeleteUserSessions(u.ID); err != nil {
 		return fmt.Errorf("password updated, but clearing existing sessions failed: %w", err)
 	}
+	if _, err := DeleteUserTokens(u.ID); err != nil {
+		return fmt.Errorf("password updated, but revoking API tokens failed: %w", err)
+	}
 
-	fmt.Printf("Password updated for %s (%s); all existing sessions logged out.\n", u.Username, u.Email)
+	fmt.Printf("Password updated for %s (%s); all existing sessions logged out and API tokens revoked.\n", u.Username, u.Email)
 	return nil
 }
 
@@ -191,11 +194,58 @@ func promptNewPassword() (string, error) {
 	return string(first), nil
 }
 
+// runTokenCommand implements the -new-agent, -new-token and -revoke-tokens
+// CLI modes. A new token goes to stdout alone, so it can be piped into a file.
+func runTokenCommand(dbPath, agent, team, tokenFor, revokeFor string) error {
+	if err := openCLIDB(dbPath); err != nil {
+		return err
+	}
+	defer DB.Close()
+
+	if revokeFor != "" {
+		n, err := revokeTokens(revokeFor)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Revoked %d API token(s) of %s.\n", n, revokeFor)
+		return nil
+	}
+	var token string
+	var err error
+	if agent != "" {
+		token, err = newAgent(agent, team)
+	} else {
+		token, err = newToken(tokenFor)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "API token (shown only once):")
+	fmt.Println(token)
+	return nil
+}
+
 func main() {
+	// The MCP server is a client of a running Trbillo; it opens no database.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		if err := runMCP(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "trbillo mcp:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	resetTarget := flag.String("reset-password", "",
 		"reset the password for the given username or email, then exit")
 	setAdmin := flag.Bool("set-admin", false,
 		"create the admin user if missing and set its password, then exit")
+	agentName := flag.String("new-agent", "",
+		"create an account with no password for a program, print an API token for it, then exit")
+	agentTeam := flag.String("team", "", "with -new-agent: the team the account joins")
+	tokenFor := flag.String("new-token", "",
+		"print a new API token for the given username or email, then exit")
+	revokeFor := flag.String("revoke-tokens", "",
+		"revoke every API token of the given username or email, then exit")
 	flag.Parse()
 
 	// Environment configuration
@@ -221,6 +271,14 @@ func main() {
 	}
 	if *resetTarget != "" {
 		if err := resetPassword(dbPath, *resetTarget); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *agentName != "" || *tokenFor != "" || *revokeFor != "" {
+		if err := runTokenCommand(dbPath, *agentName, *agentTeam, *tokenFor, *revokeFor); err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 			os.Exit(1)
 		}
@@ -275,9 +333,20 @@ func main() {
 	indexHTML := []byte(indexStr)
 	log.Printf("Static asset version: %s", version)
 
+	mux := routes(basePath, staticDir, indexHTML)
+
+	// Start Server
+	addr := net.JoinHostPort(host, port)
+	log.Printf("Server listening on %s (base path: %q)", addr, basePath)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatalf("Server failed: %v", err)
+	}
+}
+
+// routes is the whole server under the path prefix p ("" at the root).
+func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 	// Setup Mux (Router) using Go 1.22+ native routing enhancements
 	mux := http.NewServeMux()
-	p := basePath
 
 	// --- STATIC ASSETS ---
 	mux.HandleFunc("GET "+p+"/{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +379,11 @@ func main() {
 	mux.HandleFunc("POST "+p+"/api/auth/login", rateLimitMiddleware(csrfMiddleware(LoginHandler)))
 	mux.HandleFunc("POST "+p+"/api/auth/logout", csrfMiddleware(LogoutHandler))
 	mux.HandleFunc("GET "+p+"/api/auth/me", authMiddleware(MeHandler))
+
+	// --- API TOKENS (signed-in people only, never with a token) ---
+	mux.HandleFunc("GET "+p+"/api/tokens", requireSession(authMiddleware(ListTokensHandler)))
+	mux.HandleFunc("POST "+p+"/api/tokens", requireSession(protectedHandler(CreateTokenHandler)))
+	mux.HandleFunc("DELETE "+p+"/api/tokens/{id}", requireSession(protectedHandler(DeleteTokenHandler)))
 
 	// --- BOARDS ROUTING ---
 	mux.HandleFunc("GET "+p+"/api/boards", authMiddleware(ListBoardsHandler))
@@ -378,11 +452,5 @@ func main() {
 	mux.HandleFunc("POST "+p+"/api/admin/teams", adminWrite(AdminCreateTeamHandler))
 	mux.HandleFunc("POST "+p+"/api/admin/teams/{name}/code", adminWrite(AdminSetTeamCodeHandler))
 	mux.HandleFunc("DELETE "+p+"/api/admin/teams/{name}", adminWrite(AdminDeleteTeamHandler))
-
-	// Start Server
-	addr := net.JoinHostPort(host, port)
-	log.Printf("Server listening on %s (base path: %q)", addr, basePath)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatalf("Server failed: %v", err)
-	}
+	return mux
 }
