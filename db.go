@@ -168,6 +168,9 @@ func migrate() error {
 		`ALTER TABLE tasks ADD COLUMN link TEXT NOT NULL DEFAULT ''`,
 		// Empty team = permanent account with no team (admin, pre-team users)
 		`ALTER TABLE users ADD COLUMN team TEXT NOT NULL DEFAULT ''`,
+		// Accounts for programs, and whose they are ('' = nobody's)
+		`ALTER TABLE users ADD COLUMN is_agent INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN agent_owner TEXT NOT NULL DEFAULT ''`,
 	}
 
 	for _, migration := range optionalMigrations {
@@ -192,6 +195,12 @@ func migrate() error {
 		_, _ = DB.Exec(migration)
 	}
 
+	// Agents made before is_agent existed are known by their address and by
+	// having no password.
+	if _, err := DB.Exec(`UPDATE users SET is_agent = 1 WHERE is_agent = 0 AND email LIKE '%@agent.invalid' AND password_hash = ?`, UnusablePasswordHash); err != nil {
+		return fmt.Errorf("marking agents: %w", err)
+	}
+
 	// The PUBLIC team always exists so open signups work out of the box.
 	// OR IGNORE keeps an operator-rotated code (e.g. PUBLIC999) on restart.
 	if _, err := DB.Exec(`INSERT OR IGNORE INTO teams (name, code, created_at) VALUES (?, ?, ?)`, PublicTeam, PublicTeam, time.Now()); err != nil {
@@ -205,25 +214,30 @@ func migrate() error {
 
 func CreateUser(username, email, passwordHash, avatarColor, team string) (*User, error) {
 	u := &User{
-		ID:          uuid.New().String(),
-		Username:    username,
-		Email:       email,
-		AvatarColor: avatarColor,
-		Team:        team,
-		CreatedAt:   time.Now(),
+		ID:           uuid.New().String(),
+		Username:     username,
+		Email:        email,
+		PasswordHash: passwordHash,
+		AvatarColor:  avatarColor,
+		Team:         team,
+		CreatedAt:    time.Now(),
 	}
-	query := `INSERT INTO users (id, username, email, password_hash, avatar_color, team, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	_, err := DB.Exec(query, u.ID, u.Username, u.Email, passwordHash, u.AvatarColor, u.Team, u.CreatedAt)
-	if err != nil {
+	if err := insertUser(u); err != nil {
 		return nil, err
 	}
 	return u, nil
 }
 
+func insertUser(u *User) error {
+	_, err := DB.Exec(`INSERT INTO users (id, username, email, password_hash, avatar_color, team, is_agent, agent_owner, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Username, u.Email, u.PasswordHash, u.AvatarColor, u.Team, u.IsAgent, u.AgentOwner, u.CreatedAt)
+	return err
+}
+
 func GetUserByID(id string) (*User, error) {
 	u := &User{}
-	query := `SELECT id, username, email, password_hash, avatar_color, team, created_at FROM users WHERE id = ?`
-	err := DB.QueryRow(query, id).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.AvatarColor, &u.Team, &u.CreatedAt)
+	query := `SELECT id, username, email, password_hash, avatar_color, team, is_agent, agent_owner, created_at FROM users WHERE id = ?`
+	err := DB.QueryRow(query, id).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.AvatarColor, &u.Team, &u.IsAgent, &u.AgentOwner, &u.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +246,8 @@ func GetUserByID(id string) (*User, error) {
 
 func GetUserByUsernameOrEmail(identifier string) (*User, error) {
 	u := &User{}
-	query := `SELECT id, username, email, password_hash, avatar_color, team, created_at FROM users WHERE username = ? OR email = ?`
-	err := DB.QueryRow(query, identifier, identifier).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.AvatarColor, &u.Team, &u.CreatedAt)
+	query := `SELECT id, username, email, password_hash, avatar_color, team, is_agent, agent_owner, created_at FROM users WHERE username = ? OR email = ?`
+	err := DB.QueryRow(query, identifier, identifier).Scan(&u.ID, &u.Username, &u.Email, &u.PasswordHash, &u.AvatarColor, &u.Team, &u.IsAgent, &u.AgentOwner, &u.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -360,8 +374,9 @@ func ListTeams() ([]*TeamRow, error) {
 // UpdateUserTeam moves a user to a different team ('' = no team). created_at
 // is left untouched, so moving someone onto PUBLIC starts their trial clock
 // from their original signup, and moving them off PUBLIC makes them permanent.
+// Their agents move with them.
 func UpdateUserTeam(userID, team string) error {
-	res, err := DB.Exec(`UPDATE users SET team = ? WHERE id = ?`, team, userID)
+	res, err := DB.Exec(`UPDATE users SET team = ? WHERE id = ? OR agent_owner = ?`, team, userID, userID)
 	if err != nil {
 		return err
 	}
@@ -406,11 +421,13 @@ func ListTeamUsers(team string) ([]*User, error) {
 }
 
 // CleanExpiredTrialUsers wipes PUBLIC-team trial accounts older than
-// TrialDuration, including any boards they own. Returns how many users were
-// removed.
+// TrialDuration, including any boards they own. Their agents go at the same
+// time, however recently they were made. Returns how many users were removed.
 func CleanExpiredTrialUsers() (int, error) {
 	cutoff := time.Now().Add(-TrialDuration)
-	rows, err := DB.Query(`SELECT id, username FROM users WHERE team = ? AND created_at < ?`, PublicTeam, cutoff)
+	rows, err := DB.Query(`SELECT u.id, u.username FROM users u LEFT JOIN users o ON o.id = u.agent_owner
+	                       WHERE COALESCE(o.team, u.team) = ? AND COALESCE(o.created_at, u.created_at) < ?
+	                       ORDER BY u.agent_owner = ''`, PublicTeam, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -472,11 +489,12 @@ func UpdateUserPassword(userID, passwordHash string) error {
 	return nil
 }
 
-// DeleteUser removes a user; sessions, memberships, assignments, and comments
-// cascade. Fails (FK constraint) if the user still owns boards — callers must
-// check CountBoardsOwnedBy first to give a friendly error.
+// DeleteUser removes a user and their agents; sessions, tokens, memberships,
+// assignments, and comments cascade. Fails (FK constraint) if any of them still
+// owns boards — callers must check CountBoardsOwnedBy first to give a friendly
+// error.
 func DeleteUser(userID string) error {
-	res, err := DB.Exec(`DELETE FROM users WHERE id = ?`, userID)
+	res, err := DB.Exec(`DELETE FROM users WHERE id = ? OR agent_owner = ?`, userID, userID)
 	if err != nil {
 		return err
 	}
@@ -490,9 +508,10 @@ func DeleteUser(userID string) error {
 	return nil
 }
 
+// CountBoardsOwnedBy counts the boards of a user and of their agents.
 func CountBoardsOwnedBy(userID string) (int, error) {
 	var count int
-	err := DB.QueryRow(`SELECT COUNT(*) FROM boards WHERE owner_id = ?`, userID).Scan(&count)
+	err := DB.QueryRow(`SELECT COUNT(*) FROM boards WHERE owner_id IN (SELECT id FROM users WHERE id = ? OR agent_owner = ?)`, userID, userID).Scan(&count)
 	return count, err
 }
 
@@ -501,8 +520,9 @@ func CountBoardsOwnedBy(userID string) (int, error) {
 func ListAllUsers() ([]*AdminUserRow, error) {
 	query := `SELECT u.id, u.username, u.email, u.avatar_color, u.team, u.created_at,
 	                 (SELECT COUNT(*) FROM boards b WHERE b.owner_id = u.id),
-	                 (SELECT COUNT(*) FROM board_members bm WHERE bm.user_id = u.id)
-	          FROM users u
+	                 (SELECT COUNT(*) FROM board_members bm WHERE bm.user_id = u.id),
+	                 u.is_agent, COALESCE(o.username, '')
+	          FROM users u LEFT JOIN users o ON o.id = u.agent_owner
 	          ORDER BY u.username COLLATE NOCASE`
 	rows, err := DB.Query(query)
 	if err != nil {
@@ -513,7 +533,7 @@ func ListAllUsers() ([]*AdminUserRow, error) {
 	users := []*AdminUserRow{}
 	for rows.Next() {
 		u := &AdminUserRow{}
-		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.AvatarColor, &u.Team, &u.CreatedAt, &u.BoardsOwned, &u.BoardsMemberOf); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.AvatarColor, &u.Team, &u.CreatedAt, &u.BoardsOwned, &u.BoardsMemberOf, &u.IsAgent, &u.AgentOwner); err != nil {
 			return nil, err
 		}
 		users = append(users, u)

@@ -226,38 +226,9 @@ func DeleteTokenHandler(w http.ResponseWriter, r *http.Request) {
 
 // --- COMMAND LINE ---
 
-// newAgent implements -new-agent: an account for a program. It has no usable
-// password, so it can only be reached with the token this returns.
+// newAgent implements -new-agent: an agent that belongs to nobody.
 func newAgent(username, team string) (string, error) {
-	username = strings.TrimSpace(username)
-	if username == "" || len(username) > MaxUsernameLen || strings.ContainsAny(username, " @") {
-		return "", fmt.Errorf("%q is not a usable username", username)
-	}
-	if strings.EqualFold(username, AdminUsername) {
-		return "", ErrAdminToken
-	}
-	if team == PublicTeam {
-		return "", errors.New("PUBLIC accounts are deleted after 30 days; name another team, or none")
-	}
-	if team != "" {
-		ok, err := TeamExists(team)
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return "", fmt.Errorf("no team named %q", team)
-		}
-	}
-	if _, err := GetUserByUsernameOrEmail(username); err == nil {
-		return "", fmt.Errorf("%q already exists; use -new-token to give it another token", username)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return "", err
-	}
-	u, err := CreateUser(username, username+"@agent.invalid", UnusablePasswordHash, pickAvatarColor(), team)
-	if err != nil {
-		return "", err
-	}
-	token, _, err := CreateAPIToken(u, "command line")
+	_, token, err := createAgent(username, team, nil, "command line")
 	return token, err
 }
 

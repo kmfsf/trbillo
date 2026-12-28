@@ -52,6 +52,23 @@ document.addEventListener('DOMContentLoaded', () => {
     logoutBtn: document.getElementById('logout-btn'),
     apiTokensBtn: document.getElementById('api-tokens-btn'),
     apiTokensModal: document.getElementById('api-tokens-modal'),
+    agentForm: document.getElementById('agent-form'),
+    agentName: document.getElementById('agent-name'),
+    agentList: document.getElementById('agent-list'),
+    agentTokenModal: document.getElementById('agent-token-modal'),
+    agentTokenUsername: document.getElementById('agent-token-username'),
+    agentTokenValue: document.getElementById('agent-token-value'),
+    agentTokenCopy: document.getElementById('agent-token-copy'),
+    agentTokenDone: document.getElementById('agent-token-done'),
+    adminCreateAgentBtn: document.getElementById('admin-create-agent-btn'),
+    adminCreateAgentModal: document.getElementById('admin-create-agent-modal'),
+    adminCreateAgentForm: document.getElementById('admin-create-agent-form'),
+    adminAgentName: document.getElementById('admin-agent-name'),
+    adminAgentOwner: document.getElementById('admin-agent-owner'),
+    adminAgentOwnerModal: document.getElementById('admin-agent-owner-modal'),
+    adminAgentOwnerForm: document.getElementById('admin-agent-owner-form'),
+    adminAgentOwnerUsername: document.getElementById('admin-agent-owner-username'),
+    adminAgentOwnerInput: document.getElementById('admin-agent-owner-input'),
     apiTokenForm: document.getElementById('api-token-form'),
     apiTokenName: document.getElementById('api-token-name'),
     apiTokenList: document.getElementById('api-token-list'),
@@ -241,6 +258,12 @@ document.addEventListener('DOMContentLoaded', () => {
     createToken: (name) => api.request('/api/tokens', 'POST', { name }),
     revokeToken: (id) => api.request(`/api/tokens/${id}`, 'DELETE'),
 
+    // Agents (the admin's calls cover everyone's)
+    getAgents: () => api.request('/api/agents'),
+    createAgent: (username, owner = '') => api.request('/api/agents', 'POST', { username, owner }),
+    replaceAgentToken: (id) => api.request(`/api/agents/${id}/token`, 'POST'),
+    deleteAgent: (id) => api.request(`/api/agents/${id}`, 'DELETE'),
+
     // Boards
     getBoards: () => api.request('/api/boards'),
     createBoard: (name, description) => api.request('/api/boards', 'POST', { name, description }),
@@ -296,6 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
       boardMembers: (boardId) => api.request(`/api/admin/boards/${boardId}/members`),
       removeBoardMember: (boardId, userId) => api.request(`/api/admin/boards/${boardId}/members/${userId}`, 'DELETE'),
       setBoardOwner: (boardId, userId) => api.request(`/api/admin/boards/${boardId}/owner`, 'POST', { user_id: userId }),
+      setAgentOwner: (agentId, owner) => api.request(`/api/admin/agents/${agentId}/owner`, 'POST', { owner }),
       teams: () => api.request('/api/admin/teams'),
       createTeam: (name, code) => api.request('/api/admin/teams', 'POST', { name, code }),
       setTeamCode: (name, code) => api.request(`/api/admin/teams/${encodeURIComponent(name)}/code`, 'POST', { code }),
@@ -323,6 +347,19 @@ document.addEventListener('DOMContentLoaded', () => {
         history.replaceState(null, '', location.pathname + location.search);
       }
     }
+    // /admin lands here as /#admin. The panel belongs to the admin account, so
+    // anyone else is offered the way there.
+    if (location.hash === '#admin') {
+      history.replaceState(null, '', location.pathname + location.search);
+      if (state.user && !isAdmin() &&
+          confirm(`You're signed in as ${state.user.username}. The admin panel needs the admin account. Sign out and sign in as admin?`)) {
+        await doLogout();
+      }
+      if (!state.user) {
+        el.loginUsername.value = 'admin';
+        el.loginPassword.focus();
+      }
+    }
 
     // Modal click-outside fallback setup
     setupModalLightDismissFallback(el.cardDetailModal);
@@ -333,6 +370,8 @@ document.addEventListener('DOMContentLoaded', () => {
     setupModalLightDismissFallback(el.copyBoardModal);
     setupModalLightDismissFallback(el.adminCreateUserModal);
     setupModalLightDismissFallback(el.adminPasswordModal);
+    setupModalLightDismissFallback(el.adminCreateAgentModal);
+    setupModalLightDismissFallback(el.adminAgentOwnerModal);
     setupModalLightDismissFallback(el.adminMembersModal);
     setupModalLightDismissFallback(el.adminTeamCodeModal);
     setupModalLightDismissFallback(el.adminUserTeamModal);
@@ -846,6 +885,97 @@ document.addEventListener('DOMContentLoaded', () => {
 
   el.logoutBtn.addEventListener('click', doLogout);
 
+  // --- AGENTS ---
+  // A new token is shown here and nowhere else. The dialog closes only on
+  // purpose, since a stray click would lose the token.
+  function showAgentToken(made) {
+    el.agentTokenUsername.textContent = made.username;
+    el.agentTokenValue.value = made.token;
+    el.agentTokenCopy.textContent = 'Copy';
+    el.agentTokenModal.showModal();
+    el.agentTokenValue.select();
+  }
+
+  el.agentTokenCopy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(el.agentTokenValue.value);
+      el.agentTokenCopy.textContent = 'Copied';
+    } catch (err) {
+      el.agentTokenValue.select();
+    }
+  });
+  el.agentTokenDone.addEventListener('click', () => el.agentTokenModal.close());
+  el.agentTokenModal.addEventListener('close', () => { el.agentTokenValue.value = ''; });
+
+  // Asks first when there is a token to lose. Returns whether it was replaced.
+  async function replaceAgentToken(id, username, hasToken) {
+    if (hasToken && !confirm(`Give ${username} a new token? The current one stops working right away.`)) return false;
+    try {
+      showAgentToken(await api.replaceAgentToken(id));
+      return true;
+    } catch (err) {
+      alert(`Failed to replace the token: ${err.message}`);
+      return false;
+    }
+  }
+
+  async function renderAgents() {
+    const agents = await api.getAgents();
+    el.agentList.innerHTML = '';
+    agents.forEach((a) => {
+      const li = document.createElement('li');
+      li.className = 'token-item';
+      const text = document.createElement('div');
+      const name = document.createElement('div');
+      name.textContent = a.username;
+      const detail = document.createElement('div');
+      detail.className = 'form-hint';
+      detail.textContent = a.tokens === 0 ? 'no token'
+        : a.last_used_at ? `last used ${new Date(a.last_used_at).toLocaleString()}` : 'never used';
+      text.append(name, detail);
+
+      const token = document.createElement('button');
+      token.type = 'button';
+      token.className = 'btn btn-secondary btn-sm';
+      token.textContent = 'New token';
+      token.addEventListener('click', async () => {
+        if (await replaceAgentToken(a.id, a.username, a.tokens > 0)) await renderAgents();
+      });
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn btn-danger btn-sm';
+      del.textContent = 'Delete';
+      del.addEventListener('click', async () => {
+        const boards = a.boards_owned ? ` Its ${a.boards_owned} board(s) become yours.` : '';
+        if (!confirm(`Delete ${a.username}? It stops working and its comments are removed.${boards} This cannot be undone.`)) return;
+        try {
+          await api.deleteAgent(a.id);
+          await renderAgents();
+          if (a.boards_owned) await loadBoards();
+        } catch (err) {
+          alert(`Failed to delete agent: ${err.message}`);
+        }
+      });
+      const actions = document.createElement('div');
+      actions.className = 'token-actions';
+      actions.append(token, del);
+      li.append(text, actions);
+      el.agentList.appendChild(li);
+    });
+  }
+
+  el.agentForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const made = await api.createAgent(el.agentName.value.trim());
+      el.agentName.value = '';
+      showAgentToken(made);
+      await renderAgents();
+    } catch (err) {
+      alert(`Failed to create agent: ${err.message}`);
+    }
+  });
+
   // --- API TOKENS ---
   async function renderTokens() {
     const tokens = await api.getTokens();
@@ -881,10 +1011,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   el.apiTokensBtn.addEventListener('click', async () => {
     try {
-      await renderTokens();
+      await Promise.all([renderAgents(), renderTokens()]);
       el.apiTokensModal.showModal();
     } catch (err) {
-      alert(`Failed to load API tokens: ${err.message}`);
+      alert(`Failed to load agents and tokens: ${err.message}`);
     }
   });
 
@@ -2140,7 +2270,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const q = adminState.usersSearch.trim().toLowerCase();
     let rows = adminState.users.filter(u =>
       !q || u.username.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) ||
-      (u.team || '').toLowerCase().includes(q)
+      (u.team || '').toLowerCase().includes(q) ||
+      (u.is_agent && `agent ${u.agent_owner}`.toLowerCase().includes(q))
     );
     rows = sortRows(rows, adminState.usersSort);
     updateSortIndicators(el.adminUsersTable, adminState.usersSort);
@@ -2163,16 +2294,19 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="avatar-circle" style="background-color: ${u.avatar_color}">${escapeHTML(u.username.substring(0, 2).toUpperCase())}</div>
             <span>${escapeHTML(u.username)}</span>
             ${isAdminRow ? '<span class="settings-member-role">Admin</span>' : ''}
+            ${u.is_agent ? '<span class="settings-member-role">Agent</span>' : ''}
           </div>
         </td>
-        <td>${escapeHTML(u.email)}</td>
+        <td>${u.is_agent ? (u.agent_owner ? `belongs to ${escapeHTML(u.agent_owner)}` : 'no owner') : escapeHTML(u.email)}</td>
         <td>${codeHTML}</td>
         <td class="admin-num">${u.boards_owned}</td>
         <td class="admin-num">${u.boards_member_of}</td>
         <td>${formatDate(u.created_at)}</td>
         <td class="admin-row-actions">
-          ${isAdminRow ? '' : `<button class="btn btn-secondary btn-sm admin-set-team-btn" data-id="${u.id}">Team</button>`}
-          <button class="btn btn-secondary btn-sm admin-set-password-btn" data-id="${u.id}">Password</button>
+          ${u.is_agent ? `<button class="btn btn-secondary btn-sm admin-agent-owner-btn" data-id="${u.id}">Owner</button>` : ''}
+          ${isAdminRow || u.agent_owner ? '' : `<button class="btn btn-secondary btn-sm admin-set-team-btn" data-id="${u.id}">Team</button>`}
+          ${u.is_agent ? `<button class="btn btn-secondary btn-sm admin-agent-token-btn" data-id="${u.id}">New token</button>`
+            : `<button class="btn btn-secondary btn-sm admin-set-password-btn" data-id="${u.id}">Password</button>`}
           ${isAdminRow ? '' : `<button class="btn btn-danger btn-sm admin-delete-user-btn" data-id="${u.id}">Delete</button>`}
         </td>
       `;
@@ -2353,6 +2487,22 @@ document.addEventListener('DOMContentLoaded', () => {
       el.adminUserTeamModal.showModal();
       return;
     }
+    const ownerBtn = e.target.closest('.admin-agent-owner-btn');
+    if (ownerBtn) {
+      const user = adminState.users.find(u => u.id === ownerBtn.dataset.id);
+      if (!user) return;
+      adminState.ownerAgentId = user.id;
+      el.adminAgentOwnerUsername.textContent = user.username;
+      el.adminAgentOwnerInput.value = user.agent_owner;
+      el.adminAgentOwnerModal.showModal();
+      return;
+    }
+    const tokenBtn = e.target.closest('.admin-agent-token-btn');
+    if (tokenBtn) {
+      const user = adminState.users.find(u => u.id === tokenBtn.dataset.id);
+      if (user) await replaceAgentToken(user.id, user.username, true);
+      return;
+    }
     const pwBtn = e.target.closest('.admin-set-password-btn');
     if (pwBtn) {
       const user = adminState.users.find(u => u.id === pwBtn.dataset.id);
@@ -2374,6 +2524,36 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         alert(`Failed to delete user: ${err.message}`);
       }
+    }
+  });
+
+  // Create agent
+  el.adminCreateAgentBtn.addEventListener('click', () => {
+    el.adminCreateAgentForm.reset();
+    el.adminCreateAgentModal.showModal();
+  });
+
+  el.adminCreateAgentForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const made = await api.createAgent(el.adminAgentName.value.trim(), el.adminAgentOwner.value.trim());
+      el.adminCreateAgentModal.close();
+      showAgentToken(made);
+      await refreshAdminData();
+    } catch (err) {
+      alert(`Failed to create agent: ${err.message}`);
+    }
+  });
+
+  // Change whose an agent is
+  el.adminAgentOwnerForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api.admin.setAgentOwner(adminState.ownerAgentId, el.adminAgentOwnerInput.value.trim());
+      el.adminAgentOwnerModal.close();
+      await refreshAdminData();
+    } catch (err) {
+      alert(`Failed to change the owner: ${err.message}`);
     }
   });
 

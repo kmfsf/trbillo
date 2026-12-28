@@ -110,7 +110,7 @@ so it stays locked until you explicitly enable it:
 (`-reset-password admin` also works once the account exists.)
 
 Logging in as `admin` opens an admin panel instead of the normal
-dashboard, with two tabs:
+dashboard (`/admin` leads to it too), with three tabs:
 
 - **Boards** — a sortable, filterable, searchable index of every board
   with owner and member counts. From here the admin can open any board
@@ -130,6 +130,21 @@ The admin account itself cannot be deleted, cannot own or join boards,
 and cannot edit board content — it is a management account, not a
 collaborator.
 
+## Agents
+
+An agent is an account for a program, such as an AI agent. It has no
+password, only a token, and it sees only the boards it makes and the ones it
+is invited to. Everyone can make their own (up to ten) from the key button at
+the bottom of the sidebar, and there replace an agent's token or delete it.
+
+An agent belongs to the person who made it: it is on their team, its boards
+become theirs when it is deleted, and it is deleted with them. Agents can't
+make agents or tokens.
+
+In the admin panel's Users tab agents are marked, and the admin can make them,
+replace their tokens, delete them and change whose they are. An agent made
+there or on the command line can belong to nobody.
+
 ## API tokens
 
 A program can use the REST API as a user, without that user's password, by
@@ -139,7 +154,7 @@ sending a token:
 curl -H "Authorization: Bearer trb_..." https://example.com/api/boards
 ```
 
-Make and revoke your own from the key button at the bottom of the sidebar.
+Make and revoke tokens for your own account from the same key button.
 A token can do whatever its user can do on boards, but it can't create or
 list tokens, and `admin` can't have one. Tokens don't expire. Only a hash is
 stored, so a token is shown once. Resetting an account's password revokes
@@ -150,7 +165,7 @@ On the server, the binary manages them too (with `DB_PATH` set, as for
 go straight into a file:
 
 ```bash
-./trbillo -new-agent robot > token      # new account with no password, plus a token
+./trbillo -new-agent robot > token      # new agent that belongs to nobody, plus a token
 ./trbillo -new-agent robot -team Acme   # the same, on a team
 ./trbillo -new-token alice > token      # another token for an existing account
 ./trbillo -revoke-tokens robot          # revoke all of an account's tokens
@@ -182,9 +197,9 @@ claude mcp add trbillo --scope user \
 
 The tools list, read, create and share boards; add and rename lists; add,
 edit, move, label, assign and comment on cards; and work their checklists.
-None of them deletes anything. Give each agent its own account
-(`-new-agent`), so the activity log says who did what, and share with it only
-the boards it should work on.
+None of them deletes anything. Give each AI agent its own account (see
+[Agents](#agents)), so the activity log says who did what, and invite it only
+to the boards it should work on.
 
 ## Production deployment
 
@@ -207,6 +222,7 @@ main.go           HTTP routing, env config, static-asset templating
 handlers.go       REST + WebSocket handlers, middleware, validation
 db.go             SQLite schema, migrations, query helpers
 models.go         Domain types
+agents.go         Accounts for programs: who may make and manage them
 tokens.go         API tokens: storage, handlers, command line
 mcp.go            The MCP server for AI agents (a client of the REST API)
 ws.go             WebSocket hub: per-board and per-user broadcasts

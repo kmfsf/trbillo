@@ -354,6 +354,11 @@ func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(indexHTML)
 	})
+	// The admin panel is what the admin account sees at the app's own
+	// address; this is a way to reach it that people can guess.
+	mux.HandleFunc("GET "+p+"/admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, p+"/#admin", http.StatusFound)
+	})
 	if p != "" {
 		// Under a prefix the app lives at /prefix/ only. The bare prefix and
 		// the root both redirect there, so whether the proxy hands this
@@ -384,6 +389,13 @@ func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 	mux.HandleFunc("GET "+p+"/api/tokens", requireSession(authMiddleware(ListTokensHandler)))
 	mux.HandleFunc("POST "+p+"/api/tokens", requireSession(protectedHandler(CreateTokenHandler)))
 	mux.HandleFunc("DELETE "+p+"/api/tokens/{id}", requireSession(protectedHandler(DeleteTokenHandler)))
+
+	// --- AGENTS (each person's own; the admin's requests cover them all) ---
+	mux.HandleFunc("GET "+p+"/api/agents", requireSession(authMiddleware(ListAgentsHandler)))
+	mux.HandleFunc("POST "+p+"/api/agents", requireSession(protectedHandler(CreateAgentHandler)))
+	mux.HandleFunc("DELETE "+p+"/api/agents/{id}", requireSession(protectedHandler(DeleteAgentHandler)))
+	mux.HandleFunc("POST "+p+"/api/agents/{id}/token", requireSession(protectedHandler(ReplaceAgentTokenHandler)))
+	mux.HandleFunc("DELETE "+p+"/api/agents/{id}/token", requireSession(protectedHandler(RevokeAgentTokensHandler)))
 
 	// --- BOARDS ROUTING ---
 	mux.HandleFunc("GET "+p+"/api/boards", authMiddleware(ListBoardsHandler))
@@ -448,6 +460,7 @@ func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 	mux.HandleFunc("POST "+p+"/api/admin/users/{id}/team", adminWrite(AdminSetUserTeamHandler))
 	mux.HandleFunc("DELETE "+p+"/api/admin/boards/{id}/members/{user_id}", adminWrite(AdminRemoveBoardMemberHandler))
 	mux.HandleFunc("POST "+p+"/api/admin/boards/{id}/owner", adminWrite(AdminSetBoardOwnerHandler))
+	mux.HandleFunc("POST "+p+"/api/admin/agents/{id}/owner", adminWrite(AdminSetAgentOwnerHandler))
 	mux.HandleFunc("GET "+p+"/api/admin/teams", adminRead(AdminListTeamsHandler))
 	mux.HandleFunc("POST "+p+"/api/admin/teams", adminWrite(AdminCreateTeamHandler))
 	mux.HandleFunc("POST "+p+"/api/admin/teams/{name}/code", adminWrite(AdminSetTeamCodeHandler))

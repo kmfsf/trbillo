@@ -2241,7 +2241,10 @@ dialog::backdrop {
 /* API tokens dialog */
 .token-row { display: flex; gap: 8px; }
 .token-row input { flex: 1; min-width: 0; }
-#api-token-form > .form-hint { margin-bottom: 14px; }
-#api-token-list { margin: 4px 0 16px; }
+.token-section h4 { margin: 0 0 6px; font-size: 15px; }
+.token-section > .form-hint { margin-bottom: 14px; }
+.token-section + .token-section { border-top: 1px solid var(--glass-border); padding-top: 18px; }
+.token-section ul { margin: 4px 0 16px; }
+.token-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .token-item { padding: 6px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .token-item > div { min-width: 0; overflow-wrap: anywhere; }

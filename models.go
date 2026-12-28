@@ -12,8 +12,12 @@ type User struct {
 	AvatarColor string    `json:"avatar_color"`
 	// Team is excluded from generic JSON payloads; team membership is
 	// exposed only via the /api/team endpoint and admin views.
-	Team      string    `json:"-"`
-	CreatedAt time.Time `json:"created_at"`
+	Team string `json:"-"`
+	// IsAgent marks an account for a program; AgentOwner is the id of the
+	// person it belongs to, or "" (see agents.go).
+	IsAgent    bool      `json:"-"`
+	AgentOwner string    `json:"-"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // AdminUserRow is a user row in the admin users view.
@@ -26,6 +30,8 @@ type AdminUserRow struct {
 	CreatedAt      time.Time `json:"created_at"`
 	BoardsOwned    int       `json:"boards_owned"`
 	BoardsMemberOf int       `json:"boards_member_of"`
+	IsAgent        bool      `json:"is_agent"`
+	AgentOwner     string    `json:"agent_owner"` // username
 }
 
 // MeResponse is the current-user payload from /api/auth/me. It augments the

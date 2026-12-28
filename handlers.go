@@ -2281,6 +2281,11 @@ func AdminSetUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if u.IsAgent {
+		writeError(w, http.StatusBadRequest, "An agent has no password; give it a new token instead")
+		return
+	}
+
 	var req AdminPasswordReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
@@ -2334,6 +2339,11 @@ func AdminSetUserTeamHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if u.AgentOwner != "" {
+		writeError(w, http.StatusBadRequest, "This agent is on its owner's team; change the owner's team instead")
+		return
+	}
+
 	var req AdminUserTeamReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid JSON payload")
@@ -2352,6 +2362,11 @@ func AdminSetUserTeamHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Team does not exist")
 			return
 		}
+	}
+
+	if u.IsAgent && req.Team == PublicTeam {
+		writeError(w, http.StatusBadRequest, "PUBLIC accounts are deleted after 30 days; choose another team, or none")
+		return
 	}
 
 	if err := UpdateUserTeam(u.ID, req.Team); err != nil {
@@ -2374,13 +2389,18 @@ func AdminDeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if u.IsAgent {
+		DeleteAgentHandler(w, r)
+		return
+	}
+
 	owned, err := CountBoardsOwnedBy(u.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to check board ownership")
 		return
 	}
 	if owned > 0 {
-		writeError(w, http.StatusConflict, fmt.Sprintf("%s owns %d board(s). Reassign or delete those boards first.", u.Username, owned))
+		writeError(w, http.StatusConflict, fmt.Sprintf("%s and their agents own %d board(s). Reassign or delete those boards first.", u.Username, owned))
 		return
 	}
 

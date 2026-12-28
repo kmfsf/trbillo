@@ -114,7 +114,7 @@
               <span class="profile-role">Collaborator</span>
             </div>
           </div>
-          <button id="api-tokens-btn" class="btn-icon" title="API tokens" aria-label="API tokens">
+          <button id="api-tokens-btn" class="btn-icon" title="Agents and tokens" aria-label="Agents and tokens">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M10.8 12.2 20 3"></path><path d="m16 7 3 3"></path></svg>
           </button>
           <button id="logout-btn" class="btn-icon" title="Logout" aria-label="Log Out">
@@ -249,6 +249,7 @@
           <div class="admin-toolbar">
             <input type="search" id="admin-users-search" class="admin-search" placeholder="Search users...">
             <span id="admin-users-count" class="admin-count"></span>
+            <button id="admin-create-agent-btn" class="btn btn-secondary btn-sm">+ New Agent</button>
             <button id="admin-create-user-btn" class="btn btn-primary btn-sm">+ New User</button>
           </div>
           <div class="admin-table-wrap glass-panel">
@@ -524,11 +525,24 @@
   <!-- API TOKENS MODAL -->
   <dialog id="api-tokens-modal" class="custom-dialog-sm glass-panel" closedby="any" aria-labelledby="modal-tokens-title">
     <div class="dialog-header">
-      <h3 id="modal-tokens-title">API Tokens</h3>
+      <h3 id="modal-tokens-title">Agents and Tokens</h3>
       <button onclick="document.getElementById('api-tokens-modal').close()" class="btn-icon" aria-label="Close modal">✖</button>
     </div>
-    <form id="api-token-form" class="dialog-form">
-      <p class="form-hint">A token lets a script or an AI agent work on boards as you, without your password. Resetting your password revokes them all.</p>
+    <form id="agent-form" class="dialog-form token-section">
+      <h4>Your agents</h4>
+      <p class="form-hint">An agent has its own account for an AI agent or a script. It sees only the boards it makes and the ones you invite it to, and its changes appear under its own name.</p>
+      <ul id="agent-list" class="settings-members-list"></ul>
+      <div class="form-group">
+        <label for="agent-name">New agent</label>
+        <div class="token-row">
+          <input type="text" id="agent-name" required maxlength="50" placeholder="A name for it, e.g. sams-claude" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn btn-primary">Create</button>
+        </div>
+      </div>
+    </form>
+    <form id="api-token-form" class="dialog-form token-section">
+      <h4>Tokens for your own account</h4>
+      <p class="form-hint">Whatever uses one of these works as you, on all your boards. Resetting your password revokes them.</p>
       <div id="api-token-new" class="form-group hidden">
         <label for="api-token-value">Copy the new token now; it won't be shown again</label>
         <div class="token-row">
@@ -545,6 +559,26 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- AGENT TOKEN MODAL (shown once, to its owner or the admin) -->
+  <dialog id="agent-token-modal" class="custom-dialog-sm glass-panel" aria-labelledby="agent-token-title">
+    <div class="dialog-header">
+      <h3 id="agent-token-title">Token for <span id="agent-token-username" class="meta-highlight"></span></h3>
+    </div>
+    <div class="dialog-form">
+      <div class="form-group">
+        <label for="agent-token-value">Copy it now; it won't be shown again</label>
+        <div class="token-row">
+          <input type="text" id="agent-token-value" readonly autocomplete="off" spellcheck="false">
+          <button type="button" id="agent-token-copy" class="btn btn-secondary">Copy</button>
+        </div>
+      </div>
+      <p class="form-hint">Next, <a href="https://github.com/kmfsf/trbillo#ai-agents-mcp" target="_blank" rel="noopener">connect your agent</a> with this token. Then invite it by name to the boards it should work on.</p>
+      <div class="btn-row-right">
+        <button type="button" id="agent-token-done" class="btn btn-primary">Done</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- COPY BOARD MODAL -->
@@ -668,6 +702,48 @@
       <div class="btn-row-right">
         <button type="button" onclick="document.getElementById('admin-create-user-modal').close()" class="btn btn-secondary">Cancel</button>
         <button type="submit" class="btn btn-primary">Create User</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ADMIN: CREATE AGENT MODAL -->
+  <dialog id="admin-create-agent-modal" class="custom-dialog-sm glass-panel" closedby="any" aria-labelledby="admin-create-agent-title">
+    <div class="dialog-header">
+      <h3 id="admin-create-agent-title">Create Agent</h3>
+      <button onclick="document.getElementById('admin-create-agent-modal').close()" class="btn-icon" aria-label="Close modal">✖</button>
+    </div>
+    <form id="admin-create-agent-form" class="dialog-form">
+      <div class="form-group">
+        <label for="admin-agent-name">Name</label>
+        <input type="text" id="admin-agent-name" required maxlength="50" placeholder="No spaces" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="form-group">
+        <label for="admin-agent-owner">Owner's username (optional)</label>
+        <input type="text" id="admin-agent-owner" placeholder="Nobody" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="form-hint">The owner can replace its token or delete it, and it joins their team. People can also make their own agents from their account.</p>
+      <div class="btn-row-right">
+        <button type="button" onclick="document.getElementById('admin-create-agent-modal').close()" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Create Agent</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ADMIN: AGENT OWNER MODAL -->
+  <dialog id="admin-agent-owner-modal" class="custom-dialog-sm glass-panel" closedby="any" aria-labelledby="admin-agent-owner-title">
+    <div class="dialog-header">
+      <h3 id="admin-agent-owner-title">Agent Owner</h3>
+      <button onclick="document.getElementById('admin-agent-owner-modal').close()" class="btn-icon" aria-label="Close modal">✖</button>
+    </div>
+    <form id="admin-agent-owner-form" class="dialog-form">
+      <div class="form-group">
+        <label for="admin-agent-owner-input">Owner of <span id="admin-agent-owner-username" class="meta-highlight"></span></label>
+        <input type="text" id="admin-agent-owner-input" placeholder="Username, or empty for nobody" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="form-hint">The owner can replace its token or delete it, and it joins their team. Its current token keeps working.</p>
+      <div class="btn-row-right">
+        <button type="button" onclick="document.getElementById('admin-agent-owner-modal').close()" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Owner</button>
       </div>
     </form>
   </dialog>
