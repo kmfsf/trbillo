@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -203,7 +204,12 @@ func migrate() error {
 
 	// The PUBLIC team always exists so open signups work out of the box.
 	// OR IGNORE keeps an operator-rotated code (e.g. PUBLIC999) on restart.
-	if _, err := DB.Exec(`INSERT OR IGNORE INTO teams (name, code, created_at) VALUES (?, ?, ?)`, PublicTeam, PublicTeam, time.Now()); err != nil {
+	// PUBLIC_CODE gives a new database another code to start with.
+	code := normalizeInviteCode(os.Getenv("PUBLIC_CODE"))
+	if code == "" {
+		code = PublicTeam
+	}
+	if _, err := DB.Exec(`INSERT OR IGNORE INTO teams (name, code, created_at) VALUES (?, ?, ?)`, PublicTeam, code, time.Now()); err != nil {
 		return fmt.Errorf("seeding public team: %w", err)
 	}
 

@@ -1,0 +1,10 @@
+# Only what the image is built from. Databases above all must never get in.
+**
+!go.mod
+!go.sum
+!*.go
+*_test.go
+!static/index.html
+!static/css/*.css
+!static/js/*.js
+!deploy/docker/entrypoint.sh

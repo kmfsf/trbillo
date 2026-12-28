@@ -47,6 +47,10 @@ Environment variables (all optional):
 | `PORT` | `8080` | TCP port to bind |
 | `DB_PATH` | `./trbillo.db` | SQLite file location |
 | `STATIC_DIR` | `./static` | Frontend assets directory |
+| `PUBLIC_CODE` | `PUBLIC` | The PUBLIC team's invitation code in a new database |
+| `CLIENT_IP_HEADER` | empty | Header with the visitor's address, set by a proxy on another machine or in another container. Only for a server reachable solely through a proxy that overwrites it; a proxy on the same machine needs no setting |
+
+`GET /healthz` answers `ok` while the server and its database work.
 
 ## Resetting a password
 
@@ -206,6 +210,17 @@ edit, move, label, assign and comment on cards; and work their checklists.
 None of them deletes anything. Give each AI agent its own account (see
 [Agents](#agents)), so the activity log says who did what, and invite it only
 to the boards it should work on.
+
+## In a container (Docker, Railway)
+
+```bash
+docker run -d --name trbillo -p 127.0.0.1:8080:8080 -v trbillo:/data \
+    -e TRBILLO_ADMIN_PASSWORD='choose one' ghcr.io/kmfsf/trbillo:latest
+```
+
+Everything it stores is in the one volume. See
+[deploy/docker/README.md](deploy/docker/README.md) for Railway, updates and
+settings.
 
 ## Production deployment
 

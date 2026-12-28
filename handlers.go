@@ -101,7 +101,20 @@ func (rl *rateLimiter) isAllowed(ip string) bool {
 	return true
 }
 
+// clientIPHeader names the header a proxy on another machine or in another
+// container puts the visitor's address in (CLIENT_IP_HEADER). It is believed
+// whoever sends it, so it is only for a server that can't be reached except
+// through a proxy that overwrites it.
+var clientIPHeader string
+
 func getClientIP(r *http.Request) string {
+	if clientIPHeader != "" {
+		first, _, _ := strings.Cut(r.Header.Get(clientIPHeader), ",")
+		if first = strings.TrimSpace(first); first != "" {
+			return first
+		}
+	}
+
 	// Get the direct connection IP first
 	ip := r.RemoteAddr
 	// Strip port if present

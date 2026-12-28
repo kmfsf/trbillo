@@ -261,6 +261,7 @@ func main() {
 	port := envOr("PORT", "8080")
 	dbPath := envOr("DB_PATH", "./trbillo.db")
 	staticDir := envOr("STATIC_DIR", "./static")
+	clientIPHeader = os.Getenv("CLIENT_IP_HEADER")
 
 	if *setAdmin {
 		if err := setAdminPassword(dbPath); err != nil {
@@ -353,6 +354,15 @@ func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(indexHTML)
+	})
+	// For container platforms and monitors; never under the prefix.
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := DB.PingContext(r.Context()); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintln(w, "ok")
 	})
 	// The admin panel is what the admin account sees at the app's own
 	// address; this is a way to reach it that people can guess.
