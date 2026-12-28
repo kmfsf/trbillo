@@ -25,6 +25,8 @@ import (
 //	TRBILLO_TOKEN       the API token, or
 //	TRBILLO_TOKEN_FILE  a file holding it (default ~/.trbillo/token)
 //
+// The server also answers the same tools itself, over HTTP: see mcphttp.go.
+//
 // There is deliberately no tool that deletes anything.
 
 const mcpInstructions = `Trbillo is a shared kanban board: boards hold lists (columns), lists hold cards.

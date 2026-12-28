@@ -397,6 +397,9 @@ func routes(p, staticDir string, indexHTML []byte) *http.ServeMux {
 	mux.HandleFunc("POST "+p+"/api/agents/{id}/token", requireSession(protectedHandler(ReplaceAgentTokenHandler)))
 	mux.HandleFunc("DELETE "+p+"/api/agents/{id}/token", requireSession(protectedHandler(RevokeAgentTokensHandler)))
 
+	// --- MCP, for AI agents (only ever with a token) ---
+	mux.HandleFunc("POST "+p+"/mcp", requireToken(authMiddleware(mcpHandler(p, mux))))
+
 	// --- BOARDS ROUTING ---
 	mux.HandleFunc("GET "+p+"/api/boards", authMiddleware(ListBoardsHandler))
 	mux.HandleFunc("POST "+p+"/api/boards", protectedHandler(CreateBoardHandler))

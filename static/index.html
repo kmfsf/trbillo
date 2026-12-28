@@ -564,19 +564,29 @@
   <!-- AGENT TOKEN MODAL (shown once, to its owner or the admin) -->
   <dialog id="agent-token-modal" class="custom-dialog-sm glass-panel" aria-labelledby="agent-token-title">
     <div class="dialog-header">
-      <h3 id="agent-token-title">Token for <span id="agent-token-username" class="meta-highlight"></span></h3>
+      <h3 id="agent-token-title"><span id="agent-token-username"></span> is ready</h3>
     </div>
     <div class="dialog-form">
+      <p class="form-hint">Copy what you need now. The token won't be shown again.</p>
       <div class="form-group">
-        <label for="agent-token-value">Copy it now; it won't be shown again</label>
+        <label for="agent-command-value">For Claude Code, run this in a terminal</label>
+        <textarea id="agent-command-value" class="token-command" rows="4" readonly spellcheck="false"></textarea>
+        <div class="btn-row-right">
+          <button type="button" id="agent-command-copy" class="btn btn-primary">Copy command</button>
+        </div>
+        <p id="agent-token-replaced" class="form-hint hidden">If Claude Code already has Trbillo, first run <code>claude mcp remove trbillo --scope user</code></p>
+      </div>
+      <p class="form-hint">Then invite <span id="agent-token-invite" class="meta-highlight"></span> to a board, start a new Claude Code session and ask: "What's on my Trbillo boards?"</p>
+      <div class="form-group">
+        <label for="agent-token-value">For other agents and scripts, the token</label>
         <div class="token-row">
           <input type="text" id="agent-token-value" readonly autocomplete="off" spellcheck="false">
           <button type="button" id="agent-token-copy" class="btn btn-secondary">Copy</button>
         </div>
+        <p class="form-hint"><a href="https://github.com/kmfsf/trbillo#ai-agents-mcp" target="_blank" rel="noopener">Setting up other agents</a></p>
       </div>
-      <p class="form-hint">Next, <a href="https://github.com/kmfsf/trbillo#ai-agents-mcp" target="_blank" rel="noopener">connect your agent</a> with this token. Then invite it by name to the boards it should work on.</p>
       <div class="btn-row-right">
-        <button type="button" id="agent-token-done" class="btn btn-primary">Done</button>
+        <button type="button" id="agent-token-done" class="btn btn-secondary">Done</button>
       </div>
     </div>
   </dialog>

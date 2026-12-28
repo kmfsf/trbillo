@@ -59,6 +59,10 @@ document.addEventListener('DOMContentLoaded', () => {
     agentTokenUsername: document.getElementById('agent-token-username'),
     agentTokenValue: document.getElementById('agent-token-value'),
     agentTokenCopy: document.getElementById('agent-token-copy'),
+    agentTokenInvite: document.getElementById('agent-token-invite'),
+    agentTokenReplaced: document.getElementById('agent-token-replaced'),
+    agentCommandValue: document.getElementById('agent-command-value'),
+    agentCommandCopy: document.getElementById('agent-command-copy'),
     agentTokenDone: document.getElementById('agent-token-done'),
     adminCreateAgentBtn: document.getElementById('admin-create-agent-btn'),
     adminCreateAgentModal: document.getElementById('admin-create-agent-modal'),
@@ -888,30 +892,42 @@ document.addEventListener('DOMContentLoaded', () => {
   // --- AGENTS ---
   // A new token is shown here and nowhere else. The dialog closes only on
   // purpose, since a stray click would lose the token.
-  function showAgentToken(made) {
+  function showAgentToken(made, replaced = false) {
     el.agentTokenUsername.textContent = made.username;
+    el.agentTokenInvite.textContent = made.username;
     el.agentTokenValue.value = made.token;
+    // Double quotes, so it works in Windows shells too
+    el.agentCommandValue.value = `claude mcp add --transport http --scope user trbillo ${location.origin}${BASE}/mcp --header "Authorization: Bearer ${made.token}"`;
+    el.agentTokenReplaced.classList.toggle('hidden', !replaced);
     el.agentTokenCopy.textContent = 'Copy';
+    el.agentCommandCopy.textContent = 'Copy command';
     el.agentTokenModal.showModal();
-    el.agentTokenValue.select();
+    el.agentCommandCopy.focus();
   }
 
-  el.agentTokenCopy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(el.agentTokenValue.value);
-      el.agentTokenCopy.textContent = 'Copied';
-    } catch (err) {
-      el.agentTokenValue.select();
-    }
-  });
+  function copyOnClick(button, field) {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(field.value);
+        button.textContent = 'Copied';
+      } catch (err) {
+        field.select();
+      }
+    });
+  }
+  copyOnClick(el.agentCommandCopy, el.agentCommandValue);
+  copyOnClick(el.agentTokenCopy, el.agentTokenValue);
   el.agentTokenDone.addEventListener('click', () => el.agentTokenModal.close());
-  el.agentTokenModal.addEventListener('close', () => { el.agentTokenValue.value = ''; });
+  el.agentTokenModal.addEventListener('close', () => {
+    el.agentTokenValue.value = '';
+    el.agentCommandValue.value = '';
+  });
 
   // Asks first when there is a token to lose. Returns whether it was replaced.
   async function replaceAgentToken(id, username, hasToken) {
     if (hasToken && !confirm(`Give ${username} a new token? The current one stops working right away.`)) return false;
     try {
-      showAgentToken(await api.replaceAgentToken(id));
+      showAgentToken(await api.replaceAgentToken(id), true);
       return true;
     } catch (err) {
       alert(`Failed to replace the token: ${err.message}`);

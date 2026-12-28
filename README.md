@@ -178,22 +178,28 @@ that list. Send `"due_date": null` to clear a due date.
 
 ## AI agents (MCP)
 
-`trbillo mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
-server over stdin and stdout. It runs next to the agent, not on the server,
-and talks to your Trbillo over HTTPS with an API token.
+Trbillo is a [Model Context Protocol](https://modelcontextprotocol.io)
+server, so an AI agent can work on boards. Make an agent with the key button
+in the sidebar: it shows a command that adds Trbillo to Claude Code, like
+this one.
+
+```bash
+claude mcp add --transport http --scope user trbillo https://example.com/mcp \
+  --header "Authorization: Bearer trb_..."
+```
+
+Any other MCP client that speaks HTTP and can send a header works too. The
+address is where Trbillo is, including any base path, plus `/mcp`.
+
+For clients that can only start a local program, `trbillo mcp` offers the
+same tools over stdin and stdout. It runs next to the agent and talks to your
+Trbillo over HTTPS.
 
 | Env | Default | Purpose |
 |---|---|---|
 | `TRBILLO_URL` | required | Where Trbillo is, including any base path |
 | `TRBILLO_TOKEN_FILE` | `~/.trbillo/token` | File holding the API token |
 | `TRBILLO_TOKEN` | empty | The token itself, instead of a file |
-
-With Claude Code, for example:
-
-```bash
-claude mcp add trbillo --scope user \
-  --env TRBILLO_URL=https://example.com -- /path/to/trbillo mcp
-```
 
 The tools list, read, create and share boards; add and rename lists; add,
 edit, move, label, assign and comment on cards; and work their checklists.
@@ -225,6 +231,7 @@ models.go         Domain types
 agents.go         Accounts for programs: who may make and manage them
 tokens.go         API tokens: storage, handlers, command line
 mcp.go            The MCP server for AI agents (a client of the REST API)
+mcphttp.go        The same MCP tools over HTTP, at /mcp
 ws.go             WebSocket hub: per-board and per-user broadcasts
 static/           HTML / CSS / JS (no build step)
 deploy/           systemd unit, Caddy snippet, install.sh, README
