@@ -218,7 +218,8 @@ docker run -d --name trbillo -p 127.0.0.1:8080:8080 -v trbillo:/data \
     -e TRBILLO_ADMIN_PASSWORD='choose one' ghcr.io/kmfsf/trbillo:latest
 ```
 
-Everything it stores is in the one volume. See
+Everything it stores is in the one volume. On Railway, deploy it from the
+template: https://railway.com/deploy/trbillo. See
 [deploy/docker/README.md](deploy/docker/README.md) for Railway, updates and
 settings.
 

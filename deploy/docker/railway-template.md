@@ -1,6 +1,7 @@
 <!--
 What to enter in Railway's template editor (Workspace ▸ Templates ▸ New
 Template). Templates are made in its web pages; this is the copy of record.
+Published at https://railway.com/deploy/trbillo
 
 Template name:        Trbillo
 Short description:    Kanban boards for your team and its AI agents, on a server of your own.

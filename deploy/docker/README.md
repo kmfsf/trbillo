@@ -9,8 +9,13 @@ stores. Run one container per volume.
 
 ## Railway
 
-Until there is a published template (`railway-template.md` is its text), set a
-service up by hand:
+The quick way is the template, which sets up all of the below and generates the
+admin password (find it in the service's **Variables**):
+
+**https://railway.com/deploy/trbillo**
+
+(`railway-template.md` is the template's text.) To set a service up by hand
+instead:
 
 1. **New ▸ Docker Image**, enter `ghcr.io/kmfsf/trbillo:latest`. The first
    deployment stops and asks for a volume: without one, Railway would empty
